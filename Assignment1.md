@@ -11,9 +11,9 @@ Assignment1 (TCP Socket Programming - Server/Client File Download)
 
 
 * TCP Socket을 이용해 Client-Server 구조의 File Download 시스템을 구현한다.</br>
-* TCP(Transmisson Control Protocol) : 통신 규약중의 하나로 신뢰성있는 패킷 전송 기능을 제공한다. 
-* Socket : 프로세스가 네트워크를 통해서 데이터를 주고받기 위한 통로
-* Client-Server : 서버와 클라이언트 구조의 인터넷 통신 방식
+  * TCP(Transmisson Control Protocol) : 통신 규약중의 하나로 신뢰성있는 패킷 전송 기능을 제공한다. 
+  * Socket : 프로세스가 네트워크를 통해서 데이터를 주고받기 위한 통로
+  * Client-Server : 서버와 클라이언트 구조의 인터넷 통신 방식
 
 
 **2. 과제 설명**
@@ -28,6 +28,13 @@ Assignment1 (TCP Socket Programming - Server/Client File Download)
 
 * Java / Mac OS
 
+------
+### [전체 구조]
+
+<img width="348" alt="스크린샷 2019-11-14 오전 12 39 14" src="https://user-images.githubusercontent.com/23691933/68778942-377c7680-0677-11ea-80fd-7d56540ab77c.png"></br>
+
+Server에 존재하는 파일을 여러개의 청크 형태로 쪼갠 뒤,<br>
+Client가 서버에 접속해 이를 일방적으로 다운로드받는 형식이다.
 
 ------
 ### [테스트 시나리오]
@@ -80,6 +87,97 @@ Assignment1 (TCP Socket Programming - Server/Client File Download)
 
 ---
 ### [소스코드에 관한 설명]
-**[form.html]** : 
+
+**[Client/Client_Peer.java]** : 
 ```java
+socket = new Socket(serverIP, port);
+if (!socket.isConnected()) {
+	System.out.println("Socket Connect Fail");
+	System.exit(0);
+}
 ```
+해당 IP와 Port로 소켓 연결을 시도합니다. 수업시간에 배웠던 handshaking 등의 과정은 모두 Socket객체 내부에서 이루어집니다.
+
+**[Client/Client_Peer.java]** : 
+```java
+// Create inpusStream and get files
+InputStream InputStream = socket.getInputStream();
+byte[] buffer = new byte[chunkSize];
+int readBytes;
+while ((readBytes = InputStream.read(buffer)) != -1) {
+	fos.write(buffer, 0, readBytes);
+	chunkNum++;
+}
+```
+소켓에서 데이터를 받을 Input Stream을 받은 뒤에, buffer를 통해 InputStream에서 데이터를 읽어들입니다. 읽어들인 데이터들을 파일에 씁니다.
+
+**[Server/Server_Peer.java]** : 
+```java
+// Cunking files with 10KB and save it to data[][]
+	public static byte[][] file_chunking(File f) throws IOException {
+		chunkSize = 1024 * 10;
+		chunkNum = (int) Math.ceil((double) f.length() / chunkSize); // Calculate chunk number
+		int numRead = 0;
+
+		FileInputStream fis = new FileInputStream(f);
+		BufferedInputStream bis = new BufferedInputStream(fis);
+
+		data = new byte[chunkNum][];
+		for (int i = 0; i < chunkNum; i++) {
+			data[i] = new byte[chunkSize];
+		}
+		int chunkIndex = 0;
+
+		// Read bytes from file
+		while (chunkIndex < chunkNum && (numRead = bis.read(data[chunkIndex], 0, data[chunkIndex].length)) != -1) {
+			chunkIndex++;
+		}
+		bis.close();
+		fis.close();
+
+		return data;
+	}
+}
+```
+파일을 1024 * 10 (10KB)의 청크로 나누어 byte[][]타입의 data에 저장시키는 메서드입니다.
+
+
+FileInputStream과 버퍼를 통해 파일을 읽어들입니다.
+
+
+**[Server/Server_Peer.java]** : 
+```java
+// Directory path where file exist.
+Path p = Paths.get(System.getProperty("user.dir"), file_dir);
+```
+System.getProperty("user.dir")를 통해 현재 실행되고 있는 프로그램이 있는 폴더 경로를 받아오고, file_dir를 더해서 경로 객체를 만듭니다.
+
+**[Server/Server_Peer.java]** : 
+```java
+File sendFile = new File(p.toString(), filename);
+if (!sendFile.exists()) {
+	System.out.println("There is no " + filename + " in files directory");
+// File Chunking by 10KB and save it to data.
+data = file_chunking(sendFile);
+		}
+```
+경로 객체를 통해 해당 경로에 있는 파일 객체를 선택합니다. 이후 선택한 파일을 청크로 나누어줍니다.
+
+**[Server/Server_Peer.java]** : 
+```java
+// Socket Start
+welcomeSocket = new ServerSocket(port);
+// Listen port and waiting clients connection.
+connectionSocket = welcomeSocket.accept();
+```
+서버 소켓을 먼저 포트로 열어준 후에, 해당 포트로 들어오는 요청을 대기하다가 새로운 요청이 들어오면 이를 받아 connectionSocket을 만들어줍니다.
+
+**[Server/Server_Peer.java]** : 
+```java
+// Create outputStream and send data to socket.
+OutputStream OutputStream = connectionSocket.getOutputStream();
+for (int i = 0; i < data.length; i++) {
+	OutputStream.write(data[i]);
+}
+```
+data에는 청크로 나눈 파일이 들어있는데, 이를 outputStream을 통해 클라이언트에게 내보내줍니다.
