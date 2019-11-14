@@ -1,4 +1,4 @@
-Database System - ENE4019
+Computer Network - ENE4019
 ------
 Programming Assignment1
 ------
