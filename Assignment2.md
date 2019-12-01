@@ -63,6 +63,9 @@ Assignment2 (TCP Socket Programming - Bittorrent Swarming Protocol)
 * 피어는 transfer/receipt events마다 메세지를 출력해 콘솔에서 활동 내역을 볼 수 있어야 하고, 누군가 p2p file swarming과정을 볼 수 있도록 해야 한다. 구체적으로, log message가 dumped 될 경우, connection request를 받은 경우, chunk를 receive/send하는 경우, bitmap을 전송하는 경우, 특정 청크를 요청하는 경우, 특정 request요청을 받은 경우들을 포함해야 한다.
 
 ------
+### [프로젝트 설계]
+
+------
 ### [프로젝트 구조]
 <img width="617" alt="스크린샷 2019-12-01 오후 9 18 31" src="https://user-images.githubusercontent.com/23691933/69913949-a2082180-1481-11ea-9ae9-14bd80a7f95e.png">
 
@@ -138,6 +141,9 @@ java -Xmx1g Peer config.txt test.pdf를 진행해주면 된다.
 <img width="612" alt="스크린샷 2019-12-01 오후 10 09 37" src="https://user-images.githubusercontent.com/23691933/69914403-4c367800-1487-11ea-8c96-9f947188268f.png">
 
 이후 해당 폴더로 이동해보면 files 폴더에 시더(Peer1)의 test.pdf파일이 Peer2, Peer3, Peer4, Peer5에게도 다운로드 되어 있는 것을 볼 수 있다.
+
+------
+### [콘솔 로그에 대한 분석]
 
 ---
 ### [소스코드에 관한 설명]
