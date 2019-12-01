@@ -81,6 +81,63 @@ Assignment2 (TCP Socket Programming - Bittorrent Swarming Protocol)
 * Optional Implement
 <img width="413" alt="스크린샷 2019-12-02 오전 1 21 01" src="https://user-images.githubusercontent.com/23691933/69916726-089d3780-14a2-11ea-941a-8695cbe49113.png">
 
+추가 구현은 클라이언트 쓰레드가 3개로 늘어났고, 친구 관계라는 특정 상태가 주어진다. 만약 클라이언트 쓰레드와 해당 피어와 친구가 되면, 해당 피어와 3개의 청크를 받고 난 뒤, 연결을 해제하지 않고 갱신된 청크맵을 재전송하면서 모든 청크에 대한 다운로드가 끝날 때까지 친구관계를 유지한다.<br>
+만약, 친구관계를 유지하면서 5초간 청크 다운로드가 이루어지지 않으면, 청크맵을 재전송하고, 10초간 청크 다운로드가 이루어지지 않으면 해당 친구 관계를 포기하고, 새로운 Peer에게 친구요청을 한다.<br>
+이때 이미 연결되어있는 피어에게 친구요청을 하지 않기 위해서, 쓰레드간에 친구관계를 맺고있는 피어를 판별할 수 있는 FriendArr를 유지해야 한다.
+
+------
+### [세부 설계]
+<img width="452" alt="스크린샷 2019-12-02 오전 2 48 14" src="https://user-images.githubusercontent.com/23691933/69917875-3be5c380-14ae-11ea-8202-27306877f08b.png">
+
+데이터를 쓸때, 클라이언트에서 발생 할 수 있는 쓰레드 동기화(thread synchornization)문제가 고려되어야 한다. 쓰레드 동기화는 두 download neighbor 쓰레드가 동시에 동일한 청크를 다운로드받아 write하게 되면 발생할 수 있는 쓰레드간 간섭 문제를 의미한다. 이러한 간섭이 일어나면, 원하는 데이터를 제대로 전달받지 못할 수 있다.
+
+<img width="334" alt="스크린샷 2019-12-02 오전 2 56 03" src="https://user-images.githubusercontent.com/23691933/69917946-4d7b9b00-14af-11ea-9167-8c768ac6c5a0.png">
+
+이를 위해 자바 코드에서 Synchronized 를 통해 해당 활동을 수행하는 메서드에 쓰레드 동시접근을 막는 방법이 있다. 이렇게 되면 각 쓰레드가 순차적으로 실행되기 때문에, 같은 청크에 대한 write 요청을 모두 똑같이 처리할 수 있다.
+
+**[ClientThread.java - line 136]**
+```java
+	// 다른 쓰레드의 동시접근을 막는 synchronized 함수
+	// friendsIndex를 동시에 증가시키는 경우를 막음.
+	// 해당 피어의 friendArr의 인덱스를 받아서 
+	synchronized int getFriendArrIndex() {
+		Peer.friendsIndex += 1;
+		Peer.friendsIndex = Peer.friendsIndex % 3;
+		return Peer.friendsIndex;
+	}
+
+	// 다른 쓰레드의 동시접근을 막는 synchronized 함수
+	// data[][]배열에 동시에 chunk를 쓰는 경우를 막음.
+	// uploadThread에서 byte[]를 받아서 Peer의 data[][]배열에 저장시킨다.
+	synchronized void readData(int receivedChunknumber) throws IOException {
+		Peer.chunkMap[receivedChunknumber] = (byte) 1;
+		recvStream.read(Peer.data[receivedChunknumber]);
+	}
+```
+
+프로젝트 내부에서 해당 기법은
+* ClientThread가 UploadThread로부터 byte[] 데이터를 받아서 데이터 청크를 write 하는 경우에 사용하거나
+**[ClientThread.java - line 241]**
+```java
+if (response.equals("Received")) {
+  for (int i = 0; i < randomChunk.length; i++) {									 
+  readData(randomChunk[i]);
+  }
+}
+// 완료 요청.
+sendRequest("Completed");
+```
+* 친구 목록의 같은 인덱스에 동시에 접근해 친구 목록에 값이 중복으로 쓰여지는 경우를 방지하기 위해 사용한다.
+**[ClientThread.java - line 178]**
+```java
+if (response.equals("Received")) {
+  for (int i = 0; i < randomChunk.length; i++) {									 
+  readData(randomChunk[i]);
+  }
+}
+// 완료 요청.
+sendRequest("Completed");
+```
 ------
 ### [프로젝트 구조]
 <img width="617" alt="스크린샷 2019-12-01 오후 9 18 31" src="https://user-images.githubusercontent.com/23691933/69913949-a2082180-1481-11ea-9ae9-14bd80a7f95e.png">
@@ -161,99 +218,6 @@ java -Xmx1g Peer config.txt test.pdf를 진행해주면 된다.
 ------
 ### [콘솔 로그에 대한 분석]
 
----
+------
 ### [소스코드에 관한 설명]
 
-**[Client/Client_Peer.java]** : 
-```java
-socket = new Socket(serverIP, port);
-if (!socket.isConnected()) {
-	System.out.println("Socket Connect Fail");
-	System.exit(0);
-}
-```
-해당 IP와 Port로 소켓 연결을 시도합니다. 수업시간에 배웠던 handshaking 등의 과정은 모두 Socket객체 내부에서 이루어집니다.
-
-**[Client/Client_Peer.java]** : 
-```java
-// Create inpusStream and get files
-InputStream InputStream = socket.getInputStream();
-byte[] buffer = new byte[chunkSize];
-int readBytes;
-while ((readBytes = InputStream.read(buffer)) != -1) {
-	fos.write(buffer, 0, readBytes);
-	chunkNum++;
-}
-```
-소켓에서 데이터를 받을 Input Stream을 받은 뒤에, buffer를 통해 InputStream에서 데이터를 읽어들입니다. 읽어들인 데이터들을 파일에 씁니다.
-
-**[Server/Server_Peer.java]** : 
-```java
-// Cunking files with 10KB and save it to data[][]
-	public static byte[][] file_chunking(File f) throws IOException {
-		chunkSize = 1024 * 10;
-		chunkNum = (int) Math.ceil((double) f.length() / chunkSize); // Calculate chunk number
-		int numRead = 0;
-
-		FileInputStream fis = new FileInputStream(f);
-		BufferedInputStream bis = new BufferedInputStream(fis);
-
-		data = new byte[chunkNum][];
-		for (int i = 0; i < chunkNum; i++) {
-			data[i] = new byte[chunkSize];
-		}
-		int chunkIndex = 0;
-
-		// Read bytes from file
-		while (chunkIndex < chunkNum && (numRead = bis.read(data[chunkIndex], 0, data[chunkIndex].length)) != -1) {
-			chunkIndex++;
-		}
-		bis.close();
-		fis.close();
-
-		return data;
-	}
-}
-```
-파일을 1024 * 10 (10KB)의 청크로 나누어 byte[][]타입의 data에 저장시키는 메서드입니다.
-
-
-FileInputStream과 버퍼를 통해 파일을 읽어들입니다.
-
-
-**[Server/Server_Peer.java]** : 
-```java
-// Directory path where file exist.
-Path p = Paths.get(System.getProperty("user.dir"), file_dir);
-```
-System.getProperty("user.dir")를 통해 현재 실행되고 있는 프로그램이 있는 폴더 경로를 받아오고, file_dir를 더해서 경로 객체를 만듭니다.
-
-**[Server/Server_Peer.java]** : 
-```java
-File sendFile = new File(p.toString(), filename);
-if (!sendFile.exists()) {
-	System.out.println("There is no " + filename + " in files directory");
-// File Chunking by 10KB and save it to data.
-data = file_chunking(sendFile);
-		}
-```
-경로 객체를 통해 해당 경로에 있는 파일 객체를 선택합니다. 이후 선택한 파일을 청크로 나누어줍니다.
-
-**[Server/Server_Peer.java]** : 
-```java
-// Socket Start
-welcomeSocket = new ServerSocket(port);
-// Listen port and waiting clients connection.
-connectionSocket = welcomeSocket.accept();
-```
-서버 소켓을 먼저 포트로 열어준 후에, 해당 포트로 들어오는 요청을 대기하다가 새로운 요청이 들어오면 이를 받아 connectionSocket을 만들어줍니다.
-
-**[Server/Server_Peer.java]** : 
-```java
-// Create outputStream and send data to socket.
-OutputStream OutputStream = connectionSocket.getOutputStream();
-for (int i = 0; i < data.length; i++) {
-	OutputStream.write(data[i]);
-}
-```
-data에는 청크로 나눈 파일이 들어있는데, 이를 outputStream을 통해 클라이언트에게 내보내줍니다.
