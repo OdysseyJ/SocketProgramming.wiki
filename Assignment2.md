@@ -65,6 +65,22 @@ Assignment2 (TCP Socket Programming - Bittorrent Swarming Protocol)
 ------
 ### [프로젝트 설계]
 
+* 기본 프로젝트 설계
+<img width="398" alt="스크린샷 2019-12-02 오전 12 28 05" src="https://user-images.githubusercontent.com/23691933/69916150-a260e680-149a-11ea-9c31-97ca5c39c084.png">
+
+해당 프로젝트는 5명의 피어가 10KB로 나누어진 청크를 서로 교환하면서 파일 공유를 하게끔 구현해야 한다. 해당 피어는 파일을 다운로드받는 동시에 다른 피어에게 파일청크를 공유하는 역할을 동시에 수행해야 한다.
+
+<img width="419" alt="스크린샷 2019-12-02 오전 12 49 04" src="https://user-images.githubusercontent.com/23691933/69916360-8e6ab400-149d-11ea-8d92-5684c4fd7540.png">
+
+피어는 여러개의 쓰레드를 가지고, 클라이언트 역할을 하는 쓰레드가 서버쓰레드에게 연결을 요청하면 해당 서버쓰레드는 자신의 연결을 Upload 쓰레드에게 위임시키고 자신은 다시 다른 쓰레드의 연결을 대기하는 상태로 바뀐다. 따라서 구현상 [클라이언트 역할을 하는 쓰레드], [server의 역할을 하는 쓰레드], 그리고 [uploader의 역할을 하는 쓰레드], 마지막으로 [해당 쓰레드들을 만들어주는 메인 쓰레드]가 필요할 것이다.
+
+<img width="447" alt="스크린샷 2019-12-02 오전 1 02 58" src="https://user-images.githubusercontent.com/23691933/69916540-83b11e80-149f-11ea-88c1-be0b0b75b245.png">
+
+피어는 한 쓰레드에서 청크를 3개 다운로드 받거나, 다운로드 받을 청크가 없으면, 처음에 제공받은 configuration을 가지고 다른 쓰레드에게 연결 요청을 한다.
+
+* Optional Implement
+<img width="413" alt="스크린샷 2019-12-02 오전 1 21 01" src="https://user-images.githubusercontent.com/23691933/69916726-089d3780-14a2-11ea-941a-8695cbe49113.png">
+
 ------
 ### [프로젝트 구조]
 <img width="617" alt="스크린샷 2019-12-01 오후 9 18 31" src="https://user-images.githubusercontent.com/23691933/69913949-a2082180-1481-11ea-9ae9-14bd80a7f95e.png">
