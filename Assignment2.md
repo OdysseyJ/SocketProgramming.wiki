@@ -167,36 +167,30 @@ while (true) {
 ```
 * Upload 쓰레드는 while문을 통해서 계속해서 클라이언트의 request를 기다리고 있음.
 
-**[UploadThread.java - line 94]**
+**[UploadThread.java - line 92]**
 
 ```java
+// 요청에 대한 처리.
 switch (response) {
 	// 특정 청크를 요청하는 경우.
 	case ("Request_Chunks"): {
 		// 총 청크 개수 읽기.
 		int total = dis.readInt();
 	
-		int[] list;
-		if (total > 3) {
-			list = new int[3];
-		} else {
-			list = new int[total];
-		}
+		int[] list = new int[total];
 		// list에 전달받은 랜덤 청크 index 저장시키기.
-		for (int i = 0; i < list.length; i++) {
+		for (int i = 0; i < total; i++) {
 			list[i] = dis.readInt();
 		}
 	
-		// 잘 받았다고 전송.
-		sendRequest("Received");
-		for (int i = 0; i < list.length; i++) {
+		for (int i = 0; i < total; i++) {
 			// 랜덤 청크 인덱스에 해당하는 청크 데이터를 전송.
 			sendStream.write(Peer.data[list[i]]);
 		}
 		// 잘 전송되었는지 여부 전달받기.
 		response = getResponse();
 		break;
-}
+	}
 ...이하 생략
 ```
 * 해당 request가 어떤 경우인지에 따라 처리를 다르게 하기 위해서 switch문을 사용해 case 분류를 함.
@@ -367,5 +361,3 @@ java -Xmx1g Peer config.txt test.pdf를 진행해주면 된다.
 * 마찬가지로 모든 피어가 다운로드가 끝나면, All peers in server download completed를 띄운 후 모든 쓰레드가 종료되고 프로세스가 종료된다.
 
 ------
-### [소스코드에 관한 설명]
-
