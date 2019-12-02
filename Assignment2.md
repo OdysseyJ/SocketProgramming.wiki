@@ -96,9 +96,10 @@ Assignment2 (TCP Socket Programming - Bittorrent Swarming Protocol)
 
 <img width="334" alt="스크린샷 2019-12-02 오전 2 56 03" src="https://user-images.githubusercontent.com/23691933/69917946-4d7b9b00-14af-11ea-9167-8c768ac6c5a0.png">
 
-이를 위해 자바 코드에서 Synchronized 를 통해 해당 활동을 수행하는 메서드에 쓰레드 동시접근을 막는 방법이 있다. 이렇게 되면 각 쓰레드가 순차적으로 실행되기 때문에, 같은 청크에 대한 write 요청을 모두 똑같이 처리할 수 있다.
-
 **[ClientThread.java - line 136]**
+
+* 이를 위해 자바 코드에서 Synchronized 를 통해 해당 활동을 수행하는 메서드에 쓰레드 동시접근을 막는 방법이 있다. 이렇게 되면 각 쓰레드가 순차적으로 실행되기 때문에, 같은 청크에 대한 write 요청을 모두 똑같이 처리할 수 있다.
+
 ```java
 	// 다른 쓰레드의 동시접근을 막는 synchronized 함수
 	// friendsIndex를 동시에 증가시키는 경우를 막음.
@@ -120,9 +121,10 @@ Assignment2 (TCP Socket Programming - Bittorrent Swarming Protocol)
 
 프로젝트 내부에서 해당 기법은
 
+**[ClientThread.java - line 241]**
+
 * ClientThread가 UploadThread로부터 byte[] 데이터를 받아서 데이터 청크를 write 하는 경우에 사용하거나
 
-**[ClientThread.java - line 241]**
 ```java
 if (response.equals("Received")) {
   for (int i = 0; i < randomChunk.length; i++) {									 
@@ -132,9 +134,12 @@ if (response.equals("Received")) {
 // 완료 요청.
 sendRequest("Completed");
 ```
-* 친구 목록의 같은 인덱스에 동시에 접근해 친구 목록에 값이 중복으로 쓰여지는 경우를 방지하기 위해 사용한다.
 
 **[ClientThread.java - line 178]**
+
+
+* 친구 목록의 같은 인덱스에 동시에 접근해 친구 목록에 값이 중복으로 쓰여지는 경우를 방지하기 위해 사용한다.
+
 ```java
 if (!alreadyConnected) {
 	System.out.println("Client Thread - 친구 리스트에 없습니다. 새로운 연결을 시작합니다.");
@@ -143,6 +148,113 @@ if (!alreadyConnected) {
 ```
 
 ### Client-Upload Thread간 Command/Response 상세</br>
+
+| Command<br>(Client->Upload) | 설명 | Response<br>(Upload->Client) |
+| -------- | -------- | -------- |
+| Request_Chunks | 청크에 대한 요청<br>(이를 위해 클라이언트는<br>요청 청크의 총 개수를 전송하고<br>random missing chunk Index 전송)  | byte[]의 형태로 최대 3개의 청크 데이터 전송 |
+| Request_Seeder | 해당 피어가 시더인지 여부 | Seeder=1, leecher=0 |
+| Send_ChunkMap | 청크맵을 Client가 Upload에게로 보냄. | void |
+| Request_Information | 해당 피어의 파일정보에 대한 요청 | 만약 파일정보가 있으면 -> 파일이름, 크기, 청크수, 비트맵<br>만약 파일정보가 없으면 -> "null" |
+| Already_Friend | 해당 피어와 이미 친구관계를 맺고있음 | void|
+
+**[UploadThread.java - line 90]**
+
+```java
+while (true) {
+	response = getResponse();
+	System.out.println("UploadThread 받은요청 : " + response);
+...이하 생략
+```
+* Upload 쓰레드는 while문을 통해서 계속해서 클라이언트의 request를 기다리고 있음.
+
+**[UploadThread.java - line 94]**
+
+```java
+switch (response) {
+	// 특정 청크를 요청하는 경우.
+	case ("Request_Chunks"): {
+		// 총 청크 개수 읽기.
+		int total = dis.readInt();
+	
+		int[] list;
+		if (total > 3) {
+			list = new int[3];
+		} else {
+			list = new int[total];
+		}
+		// list에 전달받은 랜덤 청크 index 저장시키기.
+		for (int i = 0; i < list.length; i++) {
+			list[i] = dis.readInt();
+		}
+	
+		// 잘 받았다고 전송.
+		sendRequest("Received");
+		for (int i = 0; i < list.length; i++) {
+			// 랜덤 청크 인덱스에 해당하는 청크 데이터를 전송.
+			sendStream.write(Peer.data[list[i]]);
+		}
+		// 잘 전송되었는지 여부 전달받기.
+		response = getResponse();
+		break;
+}
+...이하 생략
+```
+* 해당 request가 어떤 경우인지에 따라 처리를 다르게 하기 위해서 switch문을 사용해 case 분류를 함.
+
+**[UploadThread.java - line 150]**
+
+```java
+public boolean checkChunkFull() {
+		if (this.connectedClientChunkMap == null) {
+			return false;
+		}
+		if (this.connectedClientChunkMap.length == 0) {
+			return false;
+		}
+		for (int i = 0; i < this.connectedClientChunkMap.length; i++) {
+			if (this.connectedClientChunkMap[i] == (byte) 0)
+				return false;
+		}
+		return true;
+	}
+
+... 생략 
+
+// 친구 연결을 유지하지 않고 해제하는 경우.
+// 1.시더연결
+// 2.자신이 빈seeder라서 chunkMap null을 전송하는 경우
+// 3.연결된 client의 chunkmap이 가득찬 경우.
+// 4.이미친구인 경우.
+if (response.equals("Request_Seeder")
+		|| (response.equals("Request_Information") && Peer.chunkMap == null)
+		|| response.equals("Already_Friend")
+		|| checkChunkFull()) {
+	break;
+}
+...이하 생략
+```
+* 해당 조건에 걸리면 친구 연결을 해제하고 쓰레드를 종료시키는데, 해당 조건은 다음과 같다.
+1. 시더판별을 위한 연결이거나
+2. 자신이 파일에 관한 정보가 없는데 파일정보를 요청한 경우
+3. 청크가 이미 가득 찬 경우나
+4. 이미 친구라는 요청이 들어온 경우
+
+* Client Thread는 청크를 다운로드 받기 위해 다음과 같은 로직을 수행함.
+
+```
+1. 친구리스트를 보며 해당 피어가 친구인지 확인<br>
+  1-1 친구가 아니면 -> 다음로직 진행<br>
+    2. 해당 피어에게 파일정보에 대해 요청후 받음.<br>
+      2-1 파일정보가 있다 -> 다음로직 진행.<br>
+        3. 내 청크맵 리스트 보내기. Request("Send_ChunkMap")<br>
+          3-1 내 청크가 가득차지 않았다 -> 다음로직 진행.<br>
+            4. 미싱 청크리스트를 찾아 부족한 청크에 대한 요청을 함. Request("Request_Chunks")<br>
+            5. 청크를 무사히 받은 뒤 다시 2번으로 돌아감.
+          3-2 내 청크가 가득찼다 -> 연결해제<br>
+      2-2 파일정보가 없다 -> 연결해제, 다른 피어 찾기.<br>
+  1-2 친구이면 -> Request("Already_Friend")후 연결해제, 다른 피어 찾기.<br>
+```
+
 
 ------
 ### [프로젝트 구조]
@@ -223,6 +335,36 @@ java -Xmx1g Peer config.txt test.pdf를 진행해주면 된다.
 
 ------
 ### [콘솔 로그에 대한 분석]
+
+### Seeder <br>
+
+<img width="485" alt="스크린샷 2019-12-02 오전 11 58 39" src="https://user-images.githubusercontent.com/23691933/69927423-4b3f2e00-14fb-11ea-9612-65c541673b16.png">
+
+* 코드를 실행시키면 피어 쓰레드가 시작되고, 피어 쓰레드는 서버와 클라이언트 쓰레들을 시작시킨 후 종료된다. 이후 Client Thread가 파일을 찾는데, 파일의 정보가 완전하므로 바로 파일 다운로드를 종료하고 파일을 만들어 덮어씌운다.
+
+<img width="480" alt="스크린샷 2019-12-02 오전 11 58 55" src="https://user-images.githubusercontent.com/23691933/69927425-4b3f2e00-14fb-11ea-88a1-1db8923537d4.png">
+
+* Client Thread들은 다른 피어의 서버쓰레드와 연결되어 Seeder여부를 체크하는 Request를 요청하고 종료한다.
+* Server Thread에 요청이 들어오면 UploadThread가 start되는데, Upload Thread는 받은 요청에 대해서 연결을 해제하지 않은 상태로 계속해서 Information 요청과 Send_ChunkMap, Request_Chunks요청을 수행한다.
+
+<img width="489" alt="스크린샷 2019-12-02 오전 11 59 28" src="https://user-images.githubusercontent.com/23691933/69927426-4bd7c480-14fb-11ea-8527-eb444cdf27e1.png">
+
+* 이후, 모든 피어가 다운로드가 끝나면 All peers in server download completed를 띄운 후 모든 쓰레드를 종료시켜 프로세스가 끝나게 한다.
+
+### leechers <br>
+
+<img width="485" alt="스크린샷 2019-12-02 오전 11 59 41" src="https://user-images.githubusercontent.com/23691933/69927427-4bd7c480-14fb-11ea-9d28-9015874dbc8e.png">
+
+* 코드를 실행시키면 Peer Thread가 실행되고, 이번에는 시더가 아니므로 폴더에 file이 없어서 file download start가 시작된다. Client Thread들은 다른 서버에 연결 요청을 시도하는데, 이때 연결에 5초간 응답이 없으면 다음 피어에게 연결요청을 한다.
+
+<img width="485" alt="스크린샷 2019-12-02 오전 11 59 57" src="https://user-images.githubusercontent.com/23691933/69927429-4c705b00-14fb-11ea-9e00-262daea56c22.png">
+
+* ServerThread가 요청을 받으면 UploadThread가 실행되는데, Client Thread의 요청에 대한 응답을 진행한다.
+* Client Thread는 부족한 청크의 개수를 파악해서 연결된 friend에게 3초마다 부족한 청크를 요청한다.
+
+<img width="493" alt="스크린샷 2019-12-02 오후 12 00 05" src="https://user-images.githubusercontent.com/23691933/69927430-4d08f180-14fb-11ea-9874-370e26f94202.png">
+
+* 마찬가지로 모든 피어가 다운로드가 끝나면, All peers in server download completed를 띄운 후 모든 쓰레드가 종료되고 프로세스가 종료된다.
 
 ------
 ### [소스코드에 관한 설명]
