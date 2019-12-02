@@ -87,6 +87,9 @@ Assignment2 (TCP Socket Programming - Bittorrent Swarming Protocol)
 
 ------
 ### [세부 설계]
+
+### 데이터동기화</br>
+
 <img width="452" alt="스크린샷 2019-12-02 오전 2 48 14" src="https://user-images.githubusercontent.com/23691933/69917875-3be5c380-14ae-11ea-8202-27306877f08b.png">
 
 데이터를 쓸때, 클라이언트에서 발생 할 수 있는 쓰레드 동기화(thread synchornization)문제가 고려되어야 한다. 쓰레드 동기화는 두 download neighbor 쓰레드가 동시에 동일한 청크를 다운로드받아 write하게 되면 발생할 수 있는 쓰레드간 간섭 문제를 의미한다. 이러한 간섭이 일어나면, 원하는 데이터를 제대로 전달받지 못할 수 있다.
@@ -116,7 +119,9 @@ Assignment2 (TCP Socket Programming - Bittorrent Swarming Protocol)
 ```
 
 프로젝트 내부에서 해당 기법은
+
 * ClientThread가 UploadThread로부터 byte[] 데이터를 받아서 데이터 청크를 write 하는 경우에 사용하거나
+
 **[ClientThread.java - line 241]**
 ```java
 if (response.equals("Received")) {
@@ -128,16 +133,17 @@ if (response.equals("Received")) {
 sendRequest("Completed");
 ```
 * 친구 목록의 같은 인덱스에 동시에 접근해 친구 목록에 값이 중복으로 쓰여지는 경우를 방지하기 위해 사용한다.
+
 **[ClientThread.java - line 178]**
 ```java
-if (response.equals("Received")) {
-  for (int i = 0; i < randomChunk.length; i++) {									 
-  readData(randomChunk[i]);
-  }
-}
-// 완료 요청.
-sendRequest("Completed");
+if (!alreadyConnected) {
+	System.out.println("Client Thread - 친구 리스트에 없습니다. 새로운 연결을 시작합니다.");
+	int friendArrIndex = getFriendArrIndex();
+	Peer.friendsArr[friendArrIndex] = index;
 ```
+
+### Client-Upload Thread간 Command/Response 상세</br>
+
 ------
 ### [프로젝트 구조]
 <img width="617" alt="스크린샷 2019-12-01 오후 9 18 31" src="https://user-images.githubusercontent.com/23691933/69913949-a2082180-1481-11ea-9ae9-14bd80a7f95e.png">
